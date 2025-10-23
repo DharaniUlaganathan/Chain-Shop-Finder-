@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Campus Compass Navigator</title>
+  <link rel="icon" type="image/x-icon" href="/static/favicon.ico" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/feather-icons/dist/feather.min.js"></script>
+  <script src="https://unpkg.com/feather-icons"></script>
+  <script src="https://cdn.jsdelivr.net/npm/vanta@latest/dist/vanta.net.min.js"></script>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  />
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.css"
+  />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.min.js"></script>
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            primary: "#3B82F6",
+            secondary: "#10B981",
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    #vanta-canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      z-index: -1;
+      opacity: 0.2;
+    }
+
+    .shop-card:hover {
+      transform: translateY(-5px);
+      box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1),
+        0 10px 10px -5px rgba(0, 0, 0, 0.04);
+    }
+
+    .distance-badge {
+      animation: pulse 2s infinite;
+    }
+
+    @keyframes pulse {
+      0% {
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
+      }
+      70% {
+        box-shadow: 0 0 0 10px rgba(16, 185, 129, 0);
+      }
+      100% {
+        box-shadow: 0 0 0 0 rgba(16, 185, 129, 0);
+      }
+    }
+
+    .page {
+      display: none;
+    }
+
+    .page.active {
+      display: block;
+    }
+
+    #map {
+      height: 300px;
+      width: 100%;
+      margin-top: 1rem;
+      border-radius: 0.5rem;
+    }
+
+    #subshopsList {
+      margin-top: 1rem;
+      border-top: 1px solid #ddd;
+      padding-top: 1rem;
+    }
+    #subshopsList button {
+      display: block;
+      width: 100%;
+      text-align: left;
+      padding: 0.5rem 0.75rem;
+      background-color: #f3f4f6; /* tailwind gray-100 */
+      border-radius: 0.375rem;
+      margin-bottom: 0.5rem;
+    }
+    #subshopsList button:hover { background-color: #e5e7eb; }
+    #subshopsList .flex { gap: 0.5rem; }
+    #subshopsList .mt-2 .flex { gap: 0.4rem; }
+    #subshopsList .rounded { border-radius: 0.375rem; }
+  </style>
+</head>
+<body class="min-h-screen bg-gray-50 relative flex flex-col">
+  <div id="vanta-canvas"></div>
+
+  <header class="bg-white shadow-sm">
+    <div class="container mx-auto px-4 py-6">
+      <div class="flex flex-col md:flex-row justify-between items-center">
+        <div class="flex items-center space-x-2 mb-4 md:mb-0">
+          <i data-feather="compass" class="text-primary w-8 h-8"></i>
+          <h1 class="text-2xl font-bold text-gray-800">SRM Shop Finder</h1>
+        </div>
+        <div class="relative w-full md:w-1/3">
+          <input
+            type="text"
+            id="searchInput"
+            placeholder="Search for shops, canteens, items..."
+            class="w-full px-4 py-2 rounded-full border border-gray-300 focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
+            oninput="handleSearch()"
+          />
+            <div class="absolute right-3 top-2 flex items-center space-x-2">
+              <button class="text-gray-500 hover:text-primary" aria-label="search">
+                <i data-feather="search"></i>
+              </button>
+              <button id="favoritesBtn" class="relative text-gray-500 hover:text-red-500" aria-label="favorites" onclick="showFavoritesPage()">
+                <i data-feather="heart" data-fav-id="header"></i>
+                <span id="favoritesCount" class="hidden absolute -top-2 -right-2 bg-red-600 text-white text-xs rounded-full px-1">0</span>
+              </button>
+              <div id="authControls" class="ml-2 flex items-center space-x-2">
+                          <button id="adminBtn" onclick="showAdminPage()" class="text-sm text-gray-600">Admin</button>
+                          <div id="loggedInControls" class="hidden items-center space-x-2">
+                            <span id="loggedInUser" class="text-sm text-gray-700"></span>
+                            <button id="logoutBtn" onclick="logout()" class="text-sm text-red-500">Logout</button>
+                          </div>
+              </div>
+            </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container mx-auto px-4 py-8 flex-grow">
+    <div id="homePage" class="page active">
+      <div class="mb-8">
+        <h2 class="text-xl font-semibold text-gray-700 mb-4 text-center">
+          Shop Categories
+        </h2>
+        <div id="categoriesList" class="grid grid-cols-2 md:grid-cols-4 gap-4"></div>
+      </div>
+
+      <div>
+        <h2 class="text-xl font-semibold text-gray-700 mb-4 text-center">Nearby Shops</h2>
+        <div id="nearbyShops" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+      </div>
+    </div>
+
+    <div id="shopsPage" class="page">
+      <button class="mb-4 px-3 py-1 bg-gray-200 rounded hover:bg-gray-300" onclick="showHomePage()">&larr; Back to Categories</button>
+      <h2 id="shopPageTitle" class="text-xl font-semibold text-gray-700 mb-6">Shops</h2>
+      <div id="shopsList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+    </div>
+
+    <div id="favoritesPage" class="page">
+      <button class="mb-4 px-3 py-1 bg-gray-200 rounded hover:bg-gray-300" onclick="showHomePage()">&larr; Back</button>
+      <h2 class="text-xl font-semibold text-gray-700 mb-6">Favorites</h2>
+      <div id="favoritesList" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+    </div>
+
+    <div id="adminPage" class="page">
+      <button class="mb-4 px-3 py-1 bg-gray-200 rounded hover:bg-gray-300" onclick="showHomePage()">&larr; Back</button>
+      <h2 class="text-xl font-semibold text-gray-700 mb-6">Admin Dashboard</h2>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div class="bg-white p-4 rounded shadow">
+          <h3 class="font-semibold mb-2">Top Shops</h3>
+          <div id="adminTopShops">Loading...</div>
+        </div>
+        <div class="bg-white p-4 rounded shadow">
+          <h3 class="font-semibold mb-2">Recent Reviews</h3>
+          <div id="adminRecentReviews">Loading...</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="shopDetailsPage" class="page">
+      <button class="mb-4 px-3 py-1 bg-gray-200 rounded hover:bg-gray-300" onclick="showShopsPage()">&larr; Back to Shops</button>
+      <div class="bg-white rounded-xl shadow-md overflow-hidden mb-6">
+        <div id="shopImageContainer" class="relative"></div>
+        <div class="p-6">
+          <h2 id="shopDetailsName" class="text-2xl font-bold text-gray-800 mb-2"></h2>
+          <p id="shopDetailsCategory" class="text-gray-600 mb-4 font-semibold"></p>
+          <p id="shopDetailsMenu" class="text-gray-600 mb-6"></p>
+
+          <div id="subshopsContainer" class="mb-4">
+            <h3 class="font-semibold text-lg mb-2">Shops inside this Canteen</h3>
+            <div id="subshopsList"></div>
+          </div>
+          <div id="reviewsContainer" class="mb-4">
+            <h3 class="font-semibold text-lg mb-2">Reviews</h3>
+            <div id="reviewsList" class="mb-4"></div>
+            <div id="reviewForm" class="bg-gray-50 p-4 rounded">
+              <input id="reviewUser" placeholder="Your name" class="w-full mb-2 px-3 py-2 border rounded" />
+              <div class="flex items-center mb-2">
+                <label class="mr-2">Rating:</label>
+                <select id="reviewRating" class="px-2 py-1 border rounded">
+                  <option value="5">5</option>
+                  <option value="4">4</option>
+                  <option value="3">3</option>
+                  <option value="2">2</option>
+                  <option value="1">1</option>
+                </select>
+              </div>
+              <div class="text-sm text-gray-600 mb-2">You can also sign in to attach reviews to your account.</div>
+              <textarea id="reviewText" rows="3" placeholder="Write a short review..." class="w-full mb-2 px-3 py-2 border rounded"></textarea>
+              <div class="flex justify-end">
+                <button onclick="submitReview()" class="bg-primary text-white px-4 py-2 rounded">Submit Review</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center space-x-2 mt-4">
+            <button id="canteenDirectionBtn" class="text-white bg-primary px-4 py-2 rounded hover:bg-blue-700 transition duration-300" onclick="showDirections()">Get Directions</button>
+          </div>
+
+          <button id="subshopDirectionBtn" class="text-white bg-secondary px-4 py-2 rounded hover:bg-green-700 transition duration-300 ml-4 hidden" onclick="showSubshopDirections()">Get Directions to Selected Shop</button>
+
+          <div id="map"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="bg-gray-800 text-white py-8 mt-auto">
+    <div class="container mx-auto px-4 text-center">
+      <p>© 2025 Campus Compass Navigator. All rights reserved.</p>
+    </div>
+  </footer>
+
+<script>
+  // (PWA/service worker removed - running as a normal website)
+
+  // --- Simple IndexedDB helper (very small wrapper) ---
+  function idbOpen() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open('srm-db', 1);
+      req.onupgradeneeded = (ev) => {
+        const db = ev.target.result;
+        if (!db.objectStoreNames.contains('reviewQueue')) db.createObjectStore('reviewQueue', { keyPath: 'id', autoIncrement: true });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  async function idbAddReviewDraft(draft) {
+    const db = await idbOpen();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('reviewQueue', 'readwrite');
+      const store = tx.objectStore('reviewQueue');
+      const r = store.add(draft);
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  }
+
+  async function idbGetAllDrafts() {
+    const db = await idbOpen();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('reviewQueue', 'readonly');
+      const store = tx.objectStore('reviewQueue');
+      const r = store.getAll();
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  }
+
+  async function idbRemoveDraft(key) {
+    const db = await idbOpen();
+    return new Promise((res, rej) => {
+      const tx = db.transaction('reviewQueue', 'readwrite');
+      const store = tx.objectStore('reviewQueue');
+      const r = store.delete(key);
+      r.onsuccess = () => res();
+      r.onerror = () => rej(r.error);
+    });
+  }
+
+  // Try to sync queued reviews when online
+  async function trySyncQueuedReviews() {
+    const drafts = await idbGetAllDrafts();
+    if (!drafts || drafts.length === 0) return;
+    for (const d of drafts) {
+      try {
+        const headers = { 'Content-Type': 'application/json' };
+        const token = getAuthToken();
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        const res = await fetch(REVIEWS_BASE, { method: 'POST', headers, body: JSON.stringify(d.payload) });
+        if (res.ok) await idbRemoveDraft(d.id);
+      } catch (e) {
+        console.warn('sync draft failed', e);
+      }
+    }
+  }
+
+  window.addEventListener('online', () => {
+    console.log('Back online — attempting to sync reviews');
+    trySyncQueuedReviews();
+  });
+  // Auth UI removed for now (backend pending). Token helpers kept for later integration.
+  const AUTH_BASE = "http://localhost:8080/api/auth";
+
+  function setAuthToken(token) { localStorage.setItem('srm_auth_token', token); }
+  function getAuthToken() { return localStorage.getItem('srm_auth_token'); }
+  function clearAuthToken() { localStorage.removeItem('srm_auth_token'); }
+
+  function setLoggedInUser(name) {
+    document.getElementById('loggedInUser').innerText = name;
+    document.getElementById('loggedInControls').classList.remove('hidden');
+    // prefill review user field when available
+    const reviewUserInput = document.getElementById('reviewUser');
+    if (reviewUserInput) reviewUserInput.value = name;
+  }
+
+  function logout() {
+    clearAuthToken();
+    document.getElementById('loggedInUser').innerText = '';
+    document.getElementById('loggedInControls').classList.add('hidden');
+  }
+
+  // When page loads, if token exists, show logged-in UI (username may be embedded in token for demo)
+  function tryRestoreAuth() {
+    const token = getAuthToken();
+    if (!token) return;
+    try {
+      // demo token might be base64 encoded username; attempt decode
+      if (token.indexOf('.') === -1) {
+        try { const user = atob(token); setLoggedInUser(user); } catch(e) { setLoggedInUser('User'); }
+      } else setLoggedInUser('User');
+    } catch (e) {
+      console.warn('Failed restoring auth', e);
+    }
+
+    // (Menu suggestions removed: menus will be populated programmatically by crawler or backend.)
+  }
+
+  // --- Reviews & averages ---
+  async function fetchAverage(shopId) {
+    try {
+      const res = await fetch(`${REVIEWS_BASE}/shop/${shopId}/average`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data; // { count, average }
+    } catch (e) {
+      console.error('avg fetch', e);
+      return null;
+    }
+  }
+
+  function showAverageOnElement(container, avgData) {
+    if (!container) return;
+    if (!avgData || !avgData.count) {
+      container.innerHTML = '<span class="text-sm text-gray-500">No ratings</span>';
+      return;
+    }
+    container.innerHTML = `<span class="text-sm text-yellow-500 font-semibold">${Number(avgData.average).toFixed(1)}★</span> <span class="text-sm text-gray-500">(${avgData.count})</span>`;
+  }
+  // Normalize menu arrays to an array of name strings
+  function menuToNames(menu) {
+    if (!menu) return [];
+    return menu.map(m => {
+      if (!m && m !== 0) return '';
+      if (typeof m === 'string') return m;
+      if (typeof m === 'object' && m.name) return m.name;
+      return String(m);
+    }).filter(Boolean);
+  }
+  const shops = [
+    {
+      id: 1,
+      name: "Java",
+      category: "Canteen",
+      lat: 12.823353353591989,
+      lng: 80.04448659833056,
+      // Menu items sourced from public listings (Restaurant-Guru, campus posts)
+      menu: [
+        { name: "Idly", meals: ["breakfast" ] },
+        { name: "Dosa", meals: ["breakfast", "snacks"] },
+        { name: "Sambar Rice", meals: ["lunch"] },
+        { name: "Veg Biryani", meals: ["lunch"] },
+        { name: "Chicken Biryani", meals: ["lunch"] },
+        { name: "Fried Rice", meals: ["lunch", "snacks"] },
+        { name: "Parotta", meals: ["breakfast", "snacks"] },
+        { name: "Chai", meals: ["breakfast", "snacks", "lunch"] }
+      ],
+      menuSource: [
+        { label: "Restaurant-Guru (community)",
+          url: "https://www.restaurantguru.com/Java-SRM-University" }
+      ],
+      image: "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEg6QBsQ7UcC_y4CnTm8CojJZFoFB39fyQ59SaFTDGNST2xVn44YDR-sOGCoTMOQX25EjhUmCn-IYhCVYW7yxLExeGWLcN0WLTqqFULYm7zKbJpGMDzNhshTSST7XyXfLdGstsZtQ8q0qvA/w1200-h630-p-k-no-nu/05nxg_SRM_JPG_1043572a.jpg",
+      subshops: [
+        { id: 101, name: "Amul", category: "Fast Food", lat: 12.823268440081444, lng: 80.0446200988427, menu: [] },
+        { id: 102, name: "Subway", category: "Fast Food , ", lat: 12.823617042923118, lng: 80.04456035139887, menu: [] },
+        { id: 103, name: "Emo Pizza", category: "Fast Food", lat: 12.823282824301396, lng: 80.0444645307229, menu: [] },
+        { id: 104, name: "Biryani House", category: "Fast Food", lat: 12.823319415468196,  lng: 80.04440993069969, menu: [] },
+        { id: 105, name: "Chocomans", category: "Fast Food", lat: 12.823353353591989, lng: 80.04448659833056, menu: [] },
+        { id: 106, name: "Sharjah Juice Centre", category: "Juice", lat: 12.823291324067354, lng: 80.04440418102128, menu: [] },
+        { id: 107, name: "Zinger Fast Food", category: "Fast Food", lat: 12.823353353591989, lng: 80.04448659833056, menu: [] },
+        { id: 108, name: "Evergreen", category: "Restaurant", lat: 12.823274530999926,  lng: 80.04462724843943, menu: [] },
+      ],
+    },
+    {
+      id: 50,
+      name: "UB",
+      category: "Canteen",
+      lat: 12.823568524848268,
+      lng: 80.04233027195555,
+      menu: ["Idly", "Dosa", "Biriyani"],
+      image: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRzvMPDEzOkgjIWzUyIIP-d9M7pGjJ-MWUr4Q&s",
+      subshops: [
+  { id: 201, name: "UB Canteen (Ground floor)", category: "Canteen", lat: 12.823568524848268, lng: 80.04233027195555, menu: [ { name: "Idly", meals: ["breakfast"] }, { name: "Dosa", meals: ["breakfast"] }, { name: "Biriyani", meals: ["lunch"] } ] },
+  { id: 202, name: "Chai Kings (1st floor)", category: "Fast Food", lat: 12.823568524848268, lng: 80.04233027195555, menu: [ { name: "Tea", meals: ["breakfast","snacks"] }, { name: "Samosa", meals: ["snacks"] } ] },
+  { id: 203, name: "Fast Food Shop (1st floor)", category: "Fast Food", lat: 12.823568524848268, lng: 80.04233027195555, menu: [ { name: "Burger", meals: ["lunch","snacks"] }, { name: "Fries", meals: ["lunch","snacks"] } ] },
+  { id: 204, name: "Juice (Ground floor)", category: "Juice", lat: 12.823568524848268, lng: 80.04233027195555, menu: [ { name: "Fresh Juice", meals: ["snacks"] } ] },
+      ]
+    },
+    {
+      id: 60,
+      name: "Vendhar Square",
+      category: "Canteen",
+      lat: 12.823369932082304, 
+      lng: 80.04521316398336,
+      menu: [
+        { name: "Margherita Pizza", meals: ["lunch","snacks"] },
+        { name: "Veg Pizza", meals: ["lunch","snacks"] },
+        { name: "Garlic Bread", meals: ["snacks"] }
+      ],
+      menuSource: [ { label: "Zomato (Vendhar Domino's listing)", url: "https://www.zomato.com/chennai/dominos-pizza-1-potheri/menu" } ],
+      image: "https://i.ytimg.com/vi/3TOeYND7LCs/maxresdefault.jpg",
+      subshops: [
+  { id: 301, name: "Slice of Life Cafe", category: "Cafe", lat: 12.823369932082304, lng:80.04521316398336, menu: [ { name: "Sandwich", meals: ["breakfast","snacks"] }, { name: "Coffee", meals: ["breakfast","snacks"] } ] },
+  { id: 302, name: "Triangle Cafe", category: "Cafe", lat: 12.823369932082304, lng: 80.04521316398336, menu: [ { name: "Wrap", meals: ["lunch","snacks"] }, { name: "Smoothie", meals: ["snacks"] } ] },
+  { id: 303, name: "Meat and Eat", category: "Fast Food", lat: 12.823369932082304, lng: 80.04521316398336, menu: [ { name: "Chicken Burger", meals: ["lunch"] }, { name: "Grilled Chicken", meals: ["lunch"] } ] },
+  { id: 304, name: "Dominos", category: "Fast Food", lat: 12.823369932082304, lng: 80.04521316398336, menu: [ { name: "Margherita", meals: ["lunch","snacks"] }, { name: "Pepperoni", meals: ["lunch","snacks"] } ], menuSource: [ { label: "Zomato Domino's Potheri menu", url: "https://www.zomato.com/chennai/dominos-pizza-1-potheri/menu" } ] },
+  { id: 305, name: "Cake Valley", category: "Fast Food", lat: 12.823369932082304, lng: 80.04521316398336, menu: [ { name: "Cake Slice", meals: ["snacks"] }, { name: "Pastry", meals: ["snacks"] } ] },
+      ]
+    },
+    { id: 2, name: "StarPrinters (UB)", category: "Printout Shop", lat: 12.823300127536273, lng: 80.04195336251868, menu: ["Photocopy", "Printing"], image: "https://i.ibb.co/cXMpzBY4/Whats-App-Image-2025-10-14-at-10-27-39-PM-1.jpg" },
+    { id: 3, name: "Bank (1)", category: "Bank", lat: 12.823300127536273, lng: 80.04195336251868, menu: [], image: "https://i.ibb.co/HTkbWfqd/Whats-App-Image-2025-10-14-at-10-27-38-PM-1.jpg" },
+    { id: 4, name: "Salon (UB)", category: "Salon", lat: 12.823568524848268, lng: 80.04233027195555, menu: [], image: "https://content.jdmagicbox.com/v2/comp/mumbai/d5/022pxx22.xx22.231212181839.k4d5/catalogue/unique-salons-goregaon-west-mumbai-unisex-salons-j12imdd50y.jpg" },
+    { id: 5, name: "Valliammai Canteen", category: "Canteen", lat: 12.82601715600742, lng: 80.04136821358217, menu: [], image: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSZ3gIbYLyIWvDBLGgpE7pjrP3U2es3egbM2w&s" },
+    { id: 6, name: "CRC Canteen", category: "Canteen", lat: 12.82382, lng: 80.0458, menu: [], image: "https://i.ibb.co/nqnxMjDq/Whats-App-Image-2025-10-14-at-10-27-38-PM.jpg" },
+    { id: 7, name: "TP Canteen", category: "Canteen", lat: 12.824673162862894, lng: 80.04483103751537, menu: [], image: "https://i.pinimg.com/736x/37/c2/9a/37c29ab0f7095b2bf6100907b8df4a6e.jpg" },
+    { id: 8, name: "You Prints(near hostel)", category: "Printout Shop", lat: 12.821905751735454, lng: 80.04269276733008, menu: [], image: "https://i.ibb.co/cc3GG7fz/Whats-App-Image-2025-10-14-at-10-46-23-PM.jpg" },
+    { id: 10, name: "SRM Hotel", category: "Hotel", lat: 12.824145035526522, lng: 80.04135306996508, menu: [], image: "https://r1imghtlak.mmtcdn.com/2e40c3646f4f11ea99210242ac110002.jpg" },
+    { id: 11, name: "SRM Global Hospitals", category: "Hospital", lat: 12.82336144407875, lng: 80.04782486987925, menu: [], image: "https://srmglobalhospitals.com/wp-content/uploads/2024/08/about_package_3.png" },
+    { id: 12, name: "Pharmacy (Hospital)", category: "Pharmacy", lat: 12.822656931323316, lng: 80.0477478274059, menu: [], image: "https://www.renaimedicity.org/wp-content/uploads/2021/05/pharmacy.jpg" },
+    { id: 401, name: "Vendhar Square Supermarket", category: "Supermarket", lat: 12.82413, lng: 80.04336, menu: [], image: "http://static.photos/retail/320x240/119" },
+    { id: 402, name: "UB Supermarket", category: "Supermarket", lat: 12.82352, lng: 80.04410, menu: [], image: "http://static.photos/retail/320x240/109" },
+    { id: 403, name: "Supermarket (near Java)", category: "Supermarket", lat: 12.82413, lng: 80.04336, menu: [], image: "http://static.photos/retail/320x240/140" },
+    { id: 404, name: "Supermarket (near Meenakshi Hostel)", category: "Supermarket", lat: 12.8230, lng: 80.0442, menu: [], image: "https://i.ibb.co/TDhhdbT6/Whats-App-Image-2025-10-14-at-10-46-24-PM.jpg" },
+    { id: 405, name: "Slice of Life (near the hospital)", category: "Canteen", lat: 12.821822047857204, lng: 80.04778213913104, menu: [], image: "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRyeXLMXtg4ccV6aT2tDT7QyOVvBl6dJUQCoQ&s" },
+    { id: 406, name: "Genz cafe", category: "Canteen", lat: 12.822808061756259, lng: 80.04249375326766, menu: [], image: "https://i.ibb.co/DD2dP7VK/Whats-App-Image-2025-10-14-at-10-46-24-PM-1.jpg" },
+    { id: 407, name: "SBI ATM", category: "Bank", lat: 12.823325942410486, lng: 80.04249375326766, menu: [], image: "https://i.ibb.co/j9mM1M9P/Whats-App-Image-2025-10-14-at-10-27-39-PM.jpg" }
+  ];
+  // --- Operating hours and busy-hours logic ---
+  // Busy hours for all shops: 11:30 - 13:30
+  const BUSY_START_MIN = 11 * 60 + 30;
+  const BUSY_END_MIN = 13 * 60 + 30;
+
+  function minutesSinceMidnight(date) {
+    return date.getHours() * 60 + date.getMinutes();
+  }
+
+  function formatMinutesToTime(min) {
+    const h = Math.floor(min / 60);
+    const m = min % 60;
+    const date = new Date();
+    date.setHours(h, m, 0, 0);
+    return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+
+  function findParentShopBySubId(subId) {
+    return shops.find(s => s.subshops && s.subshops.some(sub => sub.id === subId));
+  }
+
+  // Returns { is24x7:bool, openMin:int, closeMin:int }
+  function getOperatingHours(shopOrId) {
+    const shop = typeof shopOrId === 'object' ? shopOrId : (shops.find(s => s.id === shopOrId) || findParentShopBySubId(shopOrId) || null);
+    // default hours: 7:30 - 17:00
+    const defaultOpen = 7 * 60 + 30;
+    const defaultClose = 17 * 60; // 5:00pm
+    if (!shop) return { is24x7: false, openMin: defaultOpen, closeMin: defaultClose };
+    // Java (id 1) special hours 7:30 - 19:30
+    if (shop.id === 1 || (shop.name && shop.name.toLowerCase().trim() === 'java')) {
+      return { is24x7: false, openMin: 7 * 60 + 30, closeMin: 19 * 60 + 30 };
+    }
+    // Hospital or Pharmacy categories are 24/7
+    const cat = (shop.category || '').toLowerCase();
+    if (cat === 'hospital' || cat === 'pharmacy') return { is24x7: true, openMin: 0, closeMin: 24 * 60 };
+    // Otherwise default
+    return { is24x7: false, openMin: defaultOpen, closeMin: defaultClose };
+  }
+
+  function isOpenNowFor(shopOrId, nowDate) {
+    const now = nowDate || new Date();
+    const mins = minutesSinceMidnight(now);
+    const ops = getOperatingHours(shopOrId);
+    if (ops.is24x7) return { open: true, nextChangeMin: null };
+    // handle times where close may be past midnight (not used here but safe)
+    if (ops.openMin <= ops.closeMin) {
+      const open = mins >= ops.openMin && mins < ops.closeMin;
+      return { open, nextChangeMin: open ? ops.closeMin : ops.openMin };
+    } else {
+      // e.g., open 20:00 to 04:00
+      const open = mins >= ops.openMin || mins < ops.closeMin;
+      return { open, nextChangeMin: open ? ops.closeMin : ops.openMin };
+    }
+  }
+
+  function isBusyNow(nowDate) {
+    const now = nowDate || new Date();
+    const mins = minutesSinceMidnight(now);
+    return mins >= BUSY_START_MIN && mins < BUSY_END_MIN;
+  }
+
+  function renderStatusHtmlFor(shopOrId) {
+    const ops = getOperatingHours(shopOrId);
+    const status = isOpenNowFor(shopOrId);
+    const busy = isBusyNow();
+    if (ops.is24x7) {
+      return `<div class="flex items-center space-x-2"><span class="px-2 py-1 bg-green-100 text-green-800 text-xs rounded-full">Open · 24/7</span>${busy ? '<span class="px-2 py-1 bg-yellow-100 text-yellow-800 text-xs rounded-full">Busy now</span>' : ''}</div>`;
+    }
+    const openStr = status.open ? `<span class="px-2 py-1 bg-green-100 text-green-800 text-xs rounded-full">Open · Closes ${formatMinutesToTime(status.nextChangeMin)}</span>` : `<span class="px-2 py-1 bg-red-100 text-red-800 text-xs rounded-full">Closed · Opens ${formatMinutesToTime(status.nextChangeMin)}</span>`;
+    const busyStr = busy ? `<span class="px-2 py-1 bg-yellow-100 text-yellow-800 text-xs rounded-full">Busy now</span>` : '';
+    return `<div class="flex items-center space-x-2">${openStr}${busyStr}</div>`;
+  }
+  let currentCategory = null;
+  let currentShop = null;
+  let selectedSubshop = null;
+  let userLocation = null;
+  let mapInstance = null;
+  let routingControl = null;
+
+  const FAVORITES_KEY = "srm_favorites";
+
+  function getFavorites() {
+    try {
+      return JSON.parse(localStorage.getItem(FAVORITES_KEY) || "[]");
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveFavorites(list) {
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify(list));
+    updateFavoritesCount();
+  }
+
+  function isFavorited(id) {
+    return getFavorites().includes(id);
+  }
+
+  function toggleFavorite(id) {
+    const favs = getFavorites();
+    const exists = favs.includes(id);
+    const newFavs = exists ? favs.filter((x) => x !== id) : [...favs, id];
+    saveFavorites(newFavs);
+    // Immediate visual update: toggle heart icons that carry data-fav-id attribute
+    document.querySelectorAll(`[data-fav-id='${id}']`).forEach(el => {
+      // el may be <i> or parent button; normalize to the <i>
+      const icon = el.tagName.toLowerCase() === 'i' ? el : el.querySelector('i');
+      if (!icon) return;
+      if (newFavs.includes(id)) {
+        icon.classList.remove('text-gray-400');
+        icon.classList.add('text-red-500');
+      } else {
+        icon.classList.remove('text-red-500');
+        icon.classList.add('text-gray-400');
+      }
+    });
+    // refresh current view so other dynamic parts update
+    if (document.getElementById("homePage").classList.contains("active")) showHomePage();
+    else if (document.getElementById("shopsPage").classList.contains("active")) showShopsPage();
+    else if (document.getElementById("shopDetailsPage").classList.contains("active")) {
+      if (selectedSubshop) showSubShopDetails(selectedSubshop);
+      else showShopDetails(currentShop.id);
+    } else if (document.getElementById("favoritesPage") && document.getElementById("favoritesPage").classList.contains("active")) {
+      showFavoritesPage();
+    }
+  }
+
+  function updateFavoritesCount() {
+    const count = getFavorites().length;
+    const el = document.getElementById("favoritesCount");
+    if (!el) return;
+    el.innerText = String(count);
+    if (count > 0) el.classList.remove("hidden");
+    else el.classList.add("hidden");
+  }
+
+  function showPage(pageId) {
+    document.querySelectorAll(".page").forEach((p) => p.classList.remove("active"));
+    const el = document.getElementById(pageId);
+    if (el) el.classList.add("active");
+    if (pageId === "shopDetailsPage") initializeShopMap();
+    // re-run feather icons for any new buttons
+    feather.replace();
+  }
+
+  function showHomePage() {
+    currentCategory = null;
+    showPage("homePage");
+    renderCategories();
+    renderNearbyShops();
+    updateFavoritesCount();
+  }
+
+  function renderCategories() {
+    const categories = [...new Set(shops.map((s) => s.category))];
+    const container = document.getElementById("categoriesList");
+    container.innerHTML = "";
+    categories.forEach((cat) => {
+      const card = document.createElement("button");
+      card.className =
+        "shop-card cursor-pointer rounded-xl shadow-md bg-white p-4 hover:bg-gray-100 transition";
+      card.innerText = cat;
+      card.onclick = () => {
+        currentCategory = cat;
+        showShopsPage();
+      };
+      container.appendChild(card);
+    });
+  }
+
+  function renderNearbyShops() {
+    const nearbyContainer = document.getElementById("nearbyShops");
+    nearbyContainer.innerHTML = "";
+    const nearbyShops = shops.slice(0, 3);
+    nearbyShops.forEach((shop) => {
+      const favClass = isFavorited(shop.id) ? "text-red-500" : "text-gray-400";
+      const card = document.createElement("div");
+      card.className =
+        "shop-card bg-white rounded-xl shadow-md overflow-hidden transition duration-300";
+      card.innerHTML = `
+        <div class="relative">
+          <img src="${shop.image}" alt="${shop.name}" class="w-full h-40 object-cover" />
+          <span class="absolute top-2 right-2 px-2 py-1 bg-secondary text-white text-xs rounded-full">${shop.category}</span>
+          <button onclick="event.stopPropagation(); toggleFavorite(${shop.id});" class="absolute top-2 left-2 bg-white rounded-full p-1" data-fav-id="${shop.id}">
+            <i data-feather="heart" data-fav-id="${shop.id}" class="${favClass}"></i>
+          </button>
+        </div>
+        <div class="p-4">
+          <h3 class="font-semibold text-lg text-gray-800 mb-1">${shop.name}</h3>
+          <p class="text-gray-600 text-sm mb-2">Menu: ${menuToNames(shop.menu).length ? menuToNames(shop.menu).join(", ") : "-"}</p>
+          <div class="mb-2">${renderStatusHtmlFor(shop)}</div>
+          <div id="avg-${shop.id}" class="mb-2"></div>
+          <button class="text-primary text-sm font-medium hover:underline" onclick="showShopDetails(${shop.id})">View Details</button>
+        </div>
+      `;
+      nearbyContainer.appendChild(card);
+      // fetch average and display
+      (async () => { const avg = await fetchAverage(shop.id); const el = document.getElementById(`avg-${shop.id}`); if (el) showAverageOnElement(el, avg); })();
+    });
+    feather.replace();
+  }
+
+  function showShopsPage() {
+    showPage("shopsPage");
+    const shopsTitle = document.getElementById("shopPageTitle");
+    shopsTitle.innerText = `Shops - ${currentCategory || "All"}`;
+    const container = document.getElementById("shopsList");
+    container.innerHTML = "";
+    const filteredShops = currentCategory
+      ? shops.filter((s) => s.category === currentCategory)
+      : shops;
+    filteredShops.forEach((shop) => {
+      const favClass = isFavorited(shop.id) ? "text-red-500" : "text-gray-400";
+      const card = document.createElement("div");
+      card.className =
+        "shop-card bg-white rounded-lg shadow-sm overflow-hidden transition duration-300 cursor-pointer";
+      card.innerHTML = `
+        <div class="relative">
+          <img src="${shop.image}" alt="${shop.name}" class="w-full h-32 object-cover" />
+          <button onclick="event.stopPropagation(); toggleFavorite(${shop.id});" class="absolute top-2 left-2 bg-white rounded-full p-1" data-fav-id="${shop.id}">
+            <i data-feather="heart" data-fav-id="${shop.id}" class="${favClass}"></i>
+          </button>
+        </div>
+        <div class="p-4">
+          <div class="flex justify-between items-start mb-2">
+            <h3 class="font-medium text-gray-800">${shop.name}</h3>
+            <span class="px-2 py-1 bg-gray-100 text-gray-600 text-xs rounded-full">${shop.category}</span>
+          </div>
+          <p class="text-gray-500 text-sm mb-3">Menu: ${menuToNames(shop.menu).length ? menuToNames(shop.menu).join(", ") : "-"}</p>
+          <div class="mb-2">${renderStatusHtmlFor(shop)}</div>
+          <div id="avg-${shop.id}" class="mb-2"></div>
+        </div>
+      `;
+      card.onclick = () => showShopDetails(shop.id);
+      container.appendChild(card);
+      // populate average
+      (async () => { const avg = await fetchAverage(shop.id); const el = document.getElementById(`avg-${shop.id}`); if (el) showAverageOnElement(el, avg); })();
+    });
+    feather.replace();
+  }
+
+  function showShopDetails(shopId) {
+    currentShop = shops.find((s) => s.id === shopId);
+    selectedSubshop = null;
+    if (!currentShop) return;
+    showPage("shopDetailsPage");
+    const favClass = isFavorited(currentShop.id) ? "text-red-500" : "text-gray-400";
+    document.getElementById("shopDetailsName").innerHTML = `${currentShop.name} <button onclick="toggleFavorite(${currentShop.id});" class="ml-2 align-middle"><i data-feather="heart" class="${favClass}"></i></button>`;
+    document.getElementById("shopDetailsCategory").innerText = `Category: ${currentShop.category}`;
+    document.getElementById("shopDetailsMenu").innerText = menuToNames(currentShop.menu).length
+      ? `Menu: ${menuToNames(currentShop.menu).join(", ")}`
+      : "Menu: -";
+    const imgContainer = document.getElementById("shopImageContainer");
+    imgContainer.innerHTML = `<img src="${currentShop.image}" alt="${currentShop.name}" class="w-full h-48 object-cover rounded-t-xl" />`;
+
+    const subshopsContainer = document.getElementById("subshopsContainer");
+    const subshopsList = document.getElementById("subshopsList");
+    if (currentShop.subshops && currentShop.subshops.length > 0) {
+      subshopsContainer.style.display = "block";
+      subshopsList.innerHTML = "";
+      currentShop.subshops.forEach((subshop) => {
+        const favClassSub = isFavorited(subshop.id) ? "text-red-500" : "text-gray-400";
+        const wrapper = document.createElement("div");
+        wrapper.className = "flex items-center justify-between mb-2";
+        wrapper.innerHTML = `
+          <div class="flex items-center w-full">
+            <div class="flex-1">
+              <button class="text-left w-full text-sm font-medium px-3 py-2 bg-gray-100 rounded hover:bg-gray-200" onclick="showSubShopDetails(${subshop.id})">${subshop.name}</button>
+              <div class="mt-2 flex items-center space-x-2 text-xs text-gray-600">
+                <span class="px-2 py-1 bg-gray-100 rounded-full">${subshop.category}</span>
+                <div class="inline-block">${renderStatusHtmlFor(subshop)}</div>
+              </div>
+            </div>
+            <div class="ml-3 flex-shrink-0">
+              <button onclick="event.stopPropagation(); toggleFavorite(${subshop.id});" class="bg-white rounded-full p-2" data-fav-id="${subshop.id}">
+                <i data-feather="heart" data-fav-id="${subshop.id}" class="${favClassSub}"></i>
+              </button>
+            </div>
+          </div>
+        `;
+        subshopsList.appendChild(wrapper);
+      });
+      document.getElementById("canteenDirectionBtn").style.display = "inline-block";
+      document.getElementById("subshopDirectionBtn").style.display = "none";
+    } else {
+      subshopsContainer.style.display = "none";
+      document.getElementById("canteenDirectionBtn").style.display = "inline-block";
+      document.getElementById("subshopDirectionBtn").style.display = "none";
+    }
+    feather.replace();
+    // ensure an average display placeholder exists and populate it
+    if (!document.getElementById('shopDetailsAverage')) {
+      const nameEl = document.getElementById('shopDetailsName');
+      const avgEl = document.createElement('div');
+      avgEl.id = 'shopDetailsAverage';
+      avgEl.className = 'mt-1';
+      nameEl.parentNode.insertBefore(avgEl, nameEl.nextSibling);
+    }
+    // load reviews for this shop (also updates average inside loadReviews)
+    loadReviews(currentShop.id);
+    (async () => { const avg = await fetchAverage(currentShop.id); const avgEl = document.getElementById('shopDetailsAverage'); if (avgEl) showAverageOnElement(avgEl, avg); })();
+    // ensure a single status container exists and update it
+    const detailsAvg = document.getElementById('shopDetailsAverage');
+    if (detailsAvg) {
+      let statusContainer = document.getElementById('shopDetailsStatus');
+      if (!statusContainer) {
+        statusContainer = document.createElement('div');
+        statusContainer.id = 'shopDetailsStatus';
+        statusContainer.className = 'mt-2';
+        detailsAvg.parentNode.insertBefore(statusContainer, detailsAvg.nextSibling);
+      }
+      statusContainer.innerHTML = renderStatusHtmlFor(currentShop);
+    }
+  }
+
+  function showSubShopDetails(subshopOrId) {
+    // allow passing either the object or id
+    const subshop = typeof subshopOrId === 'object' ? subshopOrId : findSubshopById(subshopOrId);
+    if (!subshop) return;
+    selectedSubshop = subshop;
+    document.getElementById("shopDetailsName").innerText = subshop.name;
+    document.getElementById("shopDetailsCategory").innerText = `Category: ${subshop.category} (Inside ${currentShop.name})`;
+  document.getElementById("shopDetailsMenu").innerText = menuToNames(subshop.menu).length ? `Menu: ${menuToNames(subshop.menu).join(", ")}` : "Menu: -";
+    // Use main shop image for subshops
+    const imgContainer = document.getElementById("shopImageContainer");
+    imgContainer.innerHTML = `<img src="${currentShop.image}" alt="${subshop.name}" class="w-full h-48 object-cover rounded-t-xl" />`;
+
+    document.getElementById("canteenDirectionBtn").style.display = "none";
+    document.getElementById("subshopDirectionBtn").style.display = "inline-block";
+
+    if (mapInstance) {
+      mapInstance.remove();
+      mapInstance = null;
+    }
+    mapInstance = L.map("map").setView([subshop.lat, subshop.lng], 18);
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
+    }).addTo(mapInstance);
+
+    L.marker([subshop.lat, subshop.lng])
+      .addTo(mapInstance)
+      .bindPopup(subshop.name)
+      .openPopup();
+
+    if (routingControl) {
+      mapInstance.removeControl(routingControl);
+      routingControl = null;
+    }
+    feather.replace();
+    // load reviews for this subshop
+    loadReviews(subshop.id);
+    (async () => { const avg = await fetchAverage(subshop.id); const avgEl = document.getElementById('shopDetailsAverage'); if (avgEl) showAverageOnElement(avgEl, avg); })();
+  // update/open-closed status for subshop
+  const statusEl = document.getElementById('shopDetailsStatus');
+  if (statusEl) statusEl.innerHTML = renderStatusHtmlFor(subshop);
+  }
+
+  // --- Reviews API integration ---
+  const REVIEWS_BASE = "http://localhost:8080/api/reviews";
+
+  async function loadReviews(shopId) {
+    const list = document.getElementById("reviewsList");
+    list.innerHTML = "Loading...";
+    // remember last requested id so retry can work
+    window._lastRequestedReviewsId = shopId;
+    try {
+      const res = await fetch(`${REVIEWS_BASE}/shop/${shopId}`);
+      if (!res.ok) throw new Error("Failed to load");
+      const data = await res.json();
+      if (!data || data.length === 0) {
+        list.innerHTML = '<p class="text-gray-600">No reviews yet. Be the first to review!</p>';
+        // update average display in details
+        const avg = await fetchAverage(shopId);
+        const avgEl = document.getElementById('shopDetailsAverage');
+        if (avgEl) showAverageOnElement(avgEl, avg);
+        return;
+      }
+      list.innerHTML = "";
+      data.forEach(r => {
+        const el = document.createElement('div');
+        el.className = 'mb-3 p-3 bg-white rounded shadow-sm';
+        el.innerHTML = `<div class="flex justify-between items-center mb-1"><strong>${escapeHtml(r.user || 'Anonymous')}</strong><span class="text-sm text-gray-500">${r.rating}/5</span></div><div class="text-sm text-gray-700">${escapeHtml(r.text || '')}</div>`;
+        list.appendChild(el);
+      });
+      // update average display in details
+      const avg = await fetchAverage(shopId);
+      const avgEl = document.getElementById('shopDetailsAverage');
+      if (avgEl) showAverageOnElement(avgEl, avg);
+    } catch (e) {
+      const msg = e && e.message ? e.message : '';
+      list.innerHTML = `<p class="text-red-500">Unable to load reviews. Is the backend running? ${msg}</p><div class=\"mt-2\"><button class=\"px-3 py-1 bg-primary text-white rounded\" onclick=\"loadReviews(window._lastRequestedReviewsId)\">Retry</button></div>`;
+      console.error(e);
+    }
+  }
+
+  async function submitReview() {
+    const user = document.getElementById('reviewUser').value.trim() || 'Anonymous';
+    const rating = parseInt(document.getElementById('reviewRating').value, 10)||5;
+    const text = document.getElementById('reviewText').value.trim();
+    const targetId = selectedSubshop ? selectedSubshop.id : currentShop.id;
+    if (!targetId) {
+      alert('No target shop selected');
+      return;
+    }
+    const payload = { shopId: targetId, user, rating, text };
+    try {
+      // If offline, queue the review in IndexedDB and return
+      if (!navigator.onLine) {
+        await idbAddReviewDraft({ payload, createdAt: Date.now() });
+        alert('You are offline — review queued and will sync when you are back online.');
+        document.getElementById('reviewText').value = '';
+        document.getElementById('reviewRating').value = '5';
+        return;
+      }
+      const headers = { 'Content-Type': 'application/json' };
+      const token = getAuthToken();
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(REVIEWS_BASE, { method: 'POST', headers, body: JSON.stringify(payload) });
+      if (!res.ok) throw new Error('Failed to submit');
+      // clear the form
+      document.getElementById('reviewUser').value = '';
+      document.getElementById('reviewText').value = '';
+      document.getElementById('reviewRating').value = '5';
+      loadReviews(targetId);
+      // try to sync any queued drafts too
+      trySyncQueuedReviews();
+    } catch (e) {
+      alert('Failed to submit review');
+      console.error(e);
+    }
+  }
+
+  // --- Admin functions ---
+  async function fetchAdminAnalytics() {
+    // For demo, call backend endpoints if available; otherwise compute from local data
+    const topEl = document.getElementById('adminTopShops');
+    const recentEl = document.getElementById('adminRecentReviews');
+    topEl.innerHTML = 'Loading...';
+    recentEl.innerHTML = 'Loading...';
+    try {
+      const resTop = await fetch(`${REVIEWS_BASE}/top`);
+      if (resTop.ok) {
+        const top = await resTop.json();
+        topEl.innerHTML = top.map(t=>`<div class="py-1">${t.shopId} — ${t.count} reviews</div>`).join('');
+      } else {
+        topEl.innerHTML = 'No analytics endpoint; backend not available.';
+      }
+      const resRecent = await fetch(`${REVIEWS_BASE}/recent`);
+      if (resRecent.ok) {
+        const recent = await resRecent.json();
+        recentEl.innerHTML = recent.map(r=>`<div class="mb-2 p-2 border rounded"><strong>${escapeHtml(r.user)}</strong> (${r.rating}/5) — ${escapeHtml(r.text)}</div>`).join('');
+      } else {
+        recentEl.innerHTML = 'No recent reviews endpoint available.';
+      }
+    } catch (e) {
+      topEl.innerHTML = 'Failed to load analytics. Is backend running?';
+      recentEl.innerHTML = 'Failed to load recent reviews.';
+      console.error(e);
+    }
+  }
+
+  function showAdminPage() {
+    showPage('adminPage');
+    fetchAdminAnalytics();
+  }
+
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"]+/g, function(match) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[match];
+    });
+  }
+
+  function initializeShopMap() {
+    if (!currentShop) return;
+    if (selectedSubshop) return;
+    const mapDiv = document.getElementById("map");
+    if (mapInstance) {
+      mapInstance.remove();
+      mapInstance = null;
+    }
+    mapInstance = L.map("map").setView([currentShop.lat, currentShop.lng], 17);
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors",
+    }).addTo(mapInstance);
+
+    L.marker([currentShop.lat, currentShop.lng])
+      .addTo(mapInstance)
+      .bindPopup(currentShop.name)
+      .openPopup();
+
+    if (routingControl) {
+      mapInstance.removeControl(routingControl);
+      routingControl = null;
+    }
+  }
+
+  function findSubshopById(id) {
+    for (const s of shops) {
+      if (s.subshops) {
+        const found = s.subshops.find((sub) => sub.id === id);
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        userLocation = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      },
+      () => console.warn("Permission denied. Directions may not be accurate.")
+    );
+  } else {
+    console.warn("Geolocation not supported.");
+  }
+
+  function showDirections() {
+    if (!userLocation) {
+      alert("Allow location to get directions.");
+      return;
+    }
+    if (!currentShop || !mapInstance) return;
+    if (routingControl) {
+      mapInstance.removeControl(routingControl);
+      routingControl = null;
+    }
+    routingControl = L.Routing.control({
+      waypoints: [L.latLng(userLocation.lat, userLocation.lng), L.latLng(currentShop.lat, currentShop.lng)],
+      routeWhileDragging: false,
+    }).addTo(mapInstance);
+
+    mapInstance.fitBounds([
+      [userLocation.lat, userLocation.lng],
+      [currentShop.lat, currentShop.lng],
+    ]);
+  }
+
+  function showSubshopDirections() {
+    if (!userLocation) {
+      alert("Allow location to get directions.");
+      return;
+    }
+    if (!selectedSubshop || !mapInstance) return;
+    if (routingControl) {
+      mapInstance.removeControl(routingControl);
+      routingControl = null;
+    }
+    routingControl = L.Routing.control({
+      waypoints: [L.latLng(userLocation.lat, userLocation.lng), L.latLng(selectedSubshop.lat, selectedSubshop.lng)],
+      routeWhileDragging: false,
+    }).addTo(mapInstance);
+
+    mapInstance.fitBounds([
+      [userLocation.lat, userLocation.lng],
+      [selectedSubshop.lat, selectedSubshop.lng],
+    ]);
+  }
+
+  function handleSearch() {
+    const searchTerm = document.getElementById("searchInput").value.toLowerCase();
+    if (!searchTerm) {
+      if (!currentCategory) showHomePage();
+      else showShopsPage();
+      return;
+    }
+    let filtered = shops.filter(
+      (shop) => shop.name.toLowerCase().includes(searchTerm) || (menuToNames(shop.menu) || []).some((item) => item.toLowerCase().includes(searchTerm))
+    );
+
+    shops.forEach((shop) => {
+      if (shop.subshops && shop.subshops.length > 0) {
+        const matchedSubshops = shop.subshops.filter((sub) => sub.name.toLowerCase().includes(searchTerm));
+        filtered = filtered.concat(matchedSubshops);
+      }
+    });
+
+    if (filtered.length === 1) {
+      const item = filtered[0];
+      if (item.id >= 100) {
+        const parentShop = shops.find((s) => s.subshops?.some((sub) => sub.id === item.id));
+        currentShop = parentShop;
+        showShopDetails(parentShop.id);
+        setTimeout(() => showSubShopDetails(item), 200);
+      } else {
+        showShopDetails(item.id);
+      }
+    } else if (filtered.length > 1) {
+      currentCategory = null;
+      showPage("shopsPage");
+      const container = document.getElementById("shopsList");
+      container.innerHTML = "";
+      filtered.forEach((item) => {
+        const favClass = isFavorited(item.id) ? "text-red-500" : "text-gray-400";
+        const card = document.createElement("div");
+        card.className = "shop-card bg-white rounded-lg shadow-sm overflow-hidden transition duration-300 cursor-pointer";
+        card.innerHTML = `
+          <div class="relative">
+            <img src="${item.image || ""}" alt="${item.name}" class="w-full h-32 object-cover" />
+            <button onclick="event.stopPropagation(); toggleFavorite(${item.id});" class="absolute top-2 left-2 bg-white rounded-full p-1">
+              <i data-feather="heart" class="${favClass}"></i>
+            </button>
+          </div>
+          <div class="p-4">
+            <div class="flex justify-between items-start mb-2">
+              <h3 class="font-medium text-gray-800">${item.name}</h3>
+              <span class="px-2 py-1 bg-gray-100 text-gray-600 text-xs rounded-full">${item.category}</span>
+            </div>
+            <p class="text-gray-500 text-sm mb-3">Menu: ${item.menu && item.menu.length ? item.menu.join(", ") : "-"}</p>
+            <div class="mb-2">${renderStatusHtmlFor(item)}</div>
+          </div>
+        `;
+        card.onclick = () => {
+          if (item.id >= 100) {
+            const parentShop = shops.find((s) => s.subshops?.some((sub) => sub.id === item.id));
+            currentShop = parentShop;
+            showShopDetails(parentShop.id);
+            setTimeout(() => showSubShopDetails(item), 200);
+          } else {
+            showShopDetails(item.id);
+          }
+        };
+        container.appendChild(card);
+      });
+      document.getElementById("shopPageTitle").innerText = "Search Results";
+      feather.replace();
+    } else {
+      alert("No matches found.");
+      if (!currentCategory) showHomePage();
+      else showShopsPage();
+    }
+  }
+
+  function showFavoritesPage() {
+    showPage("favoritesPage");
+    const container = document.getElementById("favoritesList");
+    container.innerHTML = "";
+    const favs = getFavorites();
+    if (favs.length === 0) {
+  container.innerHTML = '<p class="text-center text-gray-600">No favorites yet. Tap the <i data-feather="heart" data-fav-id="fav-help"></i> icon to save shops.</p>';
+      feather.replace();
+      return;
+    }
+    favs.forEach((id) => {
+      let item = shops.find((s) => s.id === id);
+      let isSub = false;
+      if (!item) {
+        // find as subshop
+        const parent = shops.find((s) => s.subshops?.some((sub) => sub.id === id));
+        if (parent) {
+          item = parent.subshops.find((sub) => sub.id === id);
+          isSub = true;
+        }
+      }
+      if (!item) return;
+      const favClass = isFavorited(id) ? "text-red-500" : "text-gray-400";
+      const card = document.createElement("div");
+      card.className = "shop-card bg-white rounded-lg shadow-sm overflow-hidden transition duration-300 cursor-pointer mb-4";
+      card.innerHTML = `
+        <div class="relative">
+          <img src="${(isSub ? shops.find(s=>s.subshops?.some(sub=>sub.id===id)).image : item.image) || ''}" alt="${item.name}" class="w-full h-32 object-cover" />
+        </div>
+        <div class="p-4 flex justify-between items-center">
+          <div class="flex-1">
+            <h3 class="font-medium text-gray-800">${item.name}</h3>
+            <p class="text-gray-500 text-sm">${item.category}</p>
+            <div class="mt-1">${renderStatusHtmlFor(item)}</div>
+            <div id="avg-${id}" class="mt-1"></div>
+          </div>
+          <div class="flex items-center space-x-2">
+            <button onclick="toggleFavorite(${id}); event.stopPropagation();" class="bg-white rounded-full p-1">
+              <i data-feather="heart" class="${favClass}"></i>
+            </button>
+            <button title="Open" onclick="event.stopPropagation(); ${isSub ? `const parent=shops.find(s=>s.subshops?.some(sub=>sub.id===${id})); currentShop=parent; showShopDetails(parent.id); setTimeout(()=>showSubShopDetails(${id}),200);` : `showShopDetails(${id});`}" class="p-2 bg-primary text-white rounded-full flex items-center justify-center">
+              <i data-feather="external-link" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+      `;
+      container.appendChild(card);
+      // fetch average for this favorite
+      (async () => { const avg = await fetchAverage(id); const el = document.getElementById(`avg-${id}`); if (el) showAverageOnElement(el, avg); })();
+    });
+    feather.replace();
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    feather.replace();
+    updateFavoritesCount();
+  // tryRestoreAuth removed while backend/login is not configured
+    showHomePage();
+    VANTA.NET({
+      el: "#vanta-canvas",
+      color: 0x3b82f6,
+      backgroundColor: 0xf9fafb,
+      points: 12,
+      maxDistance: 20,
+      spacing: 15,
+    });
+  });
+</script>
+</body>
+</html>
